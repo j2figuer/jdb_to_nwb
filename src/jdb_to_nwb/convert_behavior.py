@@ -74,6 +74,23 @@ def determine_session_type(block_data: list):
     else:
         return "barrier change"
 
+def find_trial_reward(arduino_text, i, port, max_lookahead=6):
+    """
+    Return reward outcome (1, 0, or None) for the trial whose first beam-break
+    line is at index i. Scans forward past non-reward lines (e.g., opto stim
+    lines added for optogenetics sessions) and stops at the next beam break.
+    For standard (non-opto) arduino files the reward line is at i + 1, so this
+    returns the same result as the original fixed-offset lookup.
+    """
+    for j in range(i + 1, min(i + 1 + max_lookahead, len(arduino_text))):
+        line = arduino_text[j]
+        if line.startswith("beam break"):
+            return None
+        if re.search(rf"rwd delivered at port {port}", line):
+            return 1
+        if re.search(rf"no Reward port {port}", line):
+            return 0
+    return None
 
 def parse_arduino_text(arduino_text: list, arduino_timestamps: list, logger):
     """
@@ -149,11 +166,7 @@ def parse_arduino_text(arduino_text: list, arduino_timestamps: list, logger):
                 current_trial["block"] = current_block.get("block")
 
                 # The line immediately following the beam break start contains reward information
-                current_trial["reward"] = (
-                    1
-                    if re.search(rf"rwd delivered at port {port}", arduino_text[i + 1])
-                    else 0 if re.search(rf"no Reward port {port}", arduino_text[i + 1]) else None
-                )
+                current_trial["reward"] = find_trial_reward(arduino_text, i, port)
 
             # If we are in the middle of a beam break, update the end times until we reach the end of the beam break
             if current_trial:
@@ -207,11 +220,7 @@ def parse_arduino_text(arduino_text: list, arduino_timestamps: list, logger):
                         "trial_within_session": trial_within_session,
                         "block": current_block.get("block"),
                     }
-                    current_trial["reward"] = (
-                        1
-                        if re.search(rf"rwd delivered at port {port}", arduino_text[i + 1])
-                        else 0 if re.search(rf"no Reward port {port}", arduino_text[i + 1]) else None
-                    )
+                    current_trial["reward"] = find_trial_reward(arduino_text, i, port)
 
                 current_trial["beam_break_end"] = float(arduino_timestamps[i])
                 current_trial["end_time"] = float(arduino_timestamps[i])

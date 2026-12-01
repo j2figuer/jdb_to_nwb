@@ -82,6 +82,7 @@ def detect_and_replace_jumps(coordinates, pixel_jump_cutoff):
     Detect and replace jumps in the position data that are bigger than pixel_jump_cutoff (default 30 cm)
     Jumps are replaced with NaN
     """
+    coordinates = np.array(coordinates, dtype=float, copy=True)
     n = len(coordinates)
     jumps = []
 
@@ -107,6 +108,8 @@ def fill_missing_gaps(position_data):
     Fill missing values in the position data
     It identifies gaps in the position data and fills them with linear interpolation
     """
+    position_data = np.array(position_data, dtype=float, copy=True)
+
     # Identify missing values as NaNs
     missing_values = np.isnan(position_data[:, 0]) | np.isnan(position_data[:, 1])
 
@@ -285,9 +288,17 @@ def add_position(nwbfile: NWBFile, metadata: dict, logger, fig_dir=None):
     deeplabcut_file_path = metadata["video"]["dlc_path"]
 
     # Read x, y position data and calculate velocity and acceleration
+    likelihood_cutoff = metadata["video"].get("dlc_likelihood_cutoff", 0.9)
+    logger.info(f"Using DLC likelihood cutoff {likelihood_cutoff}")
     position_dfs = read_dlc(deeplabcut_file_path, pixels_per_cm=pixels_per_cm, logger=logger, 
-                            likelihood_cutoff=0.9, cam_fps=15)
+                            likelihood_cutoff=likelihood_cutoff, cam_fps=15)
 
+    # Optional: rename DLC bodyparts to lab-standard names, e.g. {"cone": "cap"} in metadata
+    bodypart_rename = metadata["video"].get("dlc_bodypart_rename", {})
+    if bodypart_rename:
+        logger.info(f"Renaming DLC bodyparts: {bodypart_rename}")
+        position_dfs = [(bodypart_rename.get(name, name), df) for name, df in position_dfs]
+        
     # Add x, y position data to the nwbfile
     add_position_to_nwb(nwbfile, position_data=position_dfs, 
                         pixels_per_cm=pixels_per_cm, video_timestamps=true_video_timestamps, logger=logger)
